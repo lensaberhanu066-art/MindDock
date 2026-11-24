@@ -3,7 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { useAuth } from './AuthProvider';
-import LoadingState from './LoadingState';
+import SessionSkeleton from './SessionSkeleton';
 
 const PUBLIC_PATHS = ['/login', '/register'];
 
@@ -20,7 +20,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   }, [isLoading, isPublic, pathname, router, user]);
 
   if (isLoading || (!user && !isPublic) || (user && isPublic)) {
-    return <LoadingState label="Checking your session..." />;
+    return <SessionSkeleton variant={isPublic ? 'minimal' : 'app'} />;
   }
 
   return <>{children}</>;

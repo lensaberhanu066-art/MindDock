@@ -21,5 +21,7 @@ export function logDatabaseError(operation: string, error: unknown) {
       : error instanceof Prisma.PrismaClientInitializationError
         ? "CONNECTION"
         : "UNEXPECTED";
+  const detail = error instanceof Error ? error.message : String(error);
   console.error(`MindDock database operation "${operation}" failed (${code}).`);
+  console.error(detail);
 }

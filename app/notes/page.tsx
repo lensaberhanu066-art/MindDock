@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiRequest, ProjectIdea, resourceRequest } from "../lib/api-client";
 import LoadingState from "../components/LoadingState";
-import { MAX_NOTE_DESCRIPTION_LENGTH, MAX_NOTE_LANGUAGE_LENGTH, MAX_NOTE_TITLE_LENGTH } from "../lib/input-limits";
+import SearchField from "../components/SearchField";
+import { useConfirm } from "../components/ConfirmProvider";
+import { useToast } from "../components/ToastProvider";
+import { MAX_NOTE_DESCRIPTION_LENGTH, MAX_NOTE_TITLE_LENGTH } from "../lib/input-limits";
+import { matchesQuery } from "../lib/search";
+
 const LANGUAGE_OPTIONS = [
   "TypeScript",
   "JavaScript",
@@ -26,9 +31,12 @@ export default function NotesPage() {
   const [language, setLanguage] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isMutating, setIsMutating] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
   const [hasLoadError, setHasLoadError] = useState(false);
+  const [isMutating, setIsMutating] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const toast = useToast();
+  const { confirm } = useConfirm();
 
   useEffect(() => {
     let active = true;
@@ -39,14 +47,19 @@ export default function NotesPage() {
       .catch((error: unknown) => {
         if (active) {
           setHasLoadError(true);
-          setErrorMessage(error instanceof Error ? error.message : "Unable to load notes.");
+          toast.error(error instanceof Error ? error.message : "Unable to load notes.");
         }
       })
       .finally(() => {
         if (active) setIsLoading(false);
       });
     return () => { active = false; };
-  }, []);
+  }, [toast]);
+
+  const filteredIdeas = useMemo(
+    () => ideas.filter((idea) => matchesQuery(query, idea.title, idea.description, idea.language)),
+    [ideas, query]
+  );
 
   const resetForm = () => {
     setTitle("");
@@ -63,18 +76,25 @@ export default function NotesPage() {
     if (!trimmedTitle || !trimmedDescription || !trimmedLanguage || isMutating) return;
 
     setIsMutating(true);
-    setErrorMessage("");
     try {
       const result = await resourceRequest<ProjectIdea>("notes", {
         method: editingId ? "PATCH" : "POST",
-        body: JSON.stringify({ id: editingId, title: trimmedTitle, description: trimmedDescription, language: trimmedLanguage }),
+        body: JSON.stringify({
+          id: editingId,
+          title: trimmedTitle,
+          description: trimmedDescription,
+          language: trimmedLanguage,
+        }),
       });
-      setIdeas((current) => editingId
-        ? current.map((idea) => idea.id === editingId ? result.data : idea)
-        : [result.data, ...current]);
+      setIdeas((current) =>
+        editingId
+          ? current.map((idea) => (idea.id === editingId ? result.data : idea))
+          : [result.data, ...current]
+      );
+      toast.success(editingId ? "Note updated." : "Note added.");
       resetForm();
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to save this note.");
+      toast.error(error instanceof Error ? error.message : "Unable to save this note.");
     } finally {
       setIsMutating(false);
     }
@@ -87,117 +107,161 @@ export default function NotesPage() {
     setLanguage(idea.language);
   };
 
-  const removeIdea = async (id: string) => {
+  const removeIdea = async (idea: ProjectIdea) => {
     if (isMutating) return;
+    const confirmed = await confirm({
+      title: "Delete project idea?",
+      message: `“${idea.title}” will be permanently removed.`,
+    });
+    if (!confirmed) return;
+
     setIsMutating(true);
-    setErrorMessage("");
     try {
-      await apiRequest(`/api/notes?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-      setIdeas((current) => current.filter((idea) => idea.id !== id));
-      if (editingId === id) resetForm();
+      await apiRequest(`/api/notes?id=${encodeURIComponent(idea.id)}`, { method: "DELETE" });
+      setIdeas((current) => current.filter((item) => item.id !== idea.id));
+      if (editingId === idea.id) resetForm();
+      toast.success("Note deleted.");
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to remove this note.");
+      toast.error(error instanceof Error ? error.message : "Unable to remove this note.");
     } finally {
       setIsMutating(false);
     }
   };
 
+  const isComposerOpen = editingId !== null || title || description || language;
+
   return (
-    <section className="page">
-      <div className="hero-copy">
-        <h1>Project Ideas</h1>
-        <p className="subtext">
-          Capture an idea, describe it clearly, and decide which language fits best.
-        </p>
-      </div>
-
-      <div className="task-board">
-        {errorMessage ? <p className="form-error" role="alert">{errorMessage}</p> : null}
-        <div className="task-form task-form--stacked">
-          <label className="sr-only" htmlFor="idea-title">
-            Project idea title
-          </label>
-          <input
-            id="idea-title"
-            value={title}
-            maxLength={MAX_NOTE_TITLE_LENGTH}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder="Project idea"
-            className="task-input"
-          />
-
-          <label className="sr-only" htmlFor="idea-description">
-            Project description
-          </label>
-          <textarea
-            id="idea-description"
-            value={description}
-            maxLength={MAX_NOTE_DESCRIPTION_LENGTH}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="Describe the project..."
-            className="task-input task-textarea task-textarea--short"
-            rows={5}
-          />
-
-          <label className="sr-only" htmlFor="idea-language">
-            Programming language
-          </label>
-          <select
-            id="idea-language"
-            value={language}
-            onChange={(event) => setLanguage(event.target.value)}
-            className="task-input"
-          >
-            <option value="">Select a language</option>
-            {LANGUAGE_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-
-          <div className="form-actions">
-            <button type="button" onClick={saveIdea} disabled={isMutating} className="primary-btn task-add-button">
-              {isMutating ? "Saving..." : editingId ? "Save idea" : "Add idea"}
-            </button>
-            {editingId && (
-              <button type="button" onClick={resetForm} disabled={isMutating} className="secondary-btn task-remove-button">
-                Cancel
-              </button>
-            )}
+    <div className="notes-page">
+      {/* Hero header */}
+      <div className="workspace-hero">
+        <div className="workspace-hero-row">
+          <div>
+            <p className="eyebrow">Project Ideas</p>
+            <h1>Notes</h1>
           </div>
+          <span className="workspace-stats">
+            {ideas.length} {ideas.length === 1 ? "idea" : "ideas"}
+          </span>
         </div>
-
-        {isLoading ? (
-          <LoadingState label="Loading notes..." />
-        ) : hasLoadError ? null : ideas.length === 0 ? (
-          <div className="item-card">
-            <p>No project ideas yet. Add one to start planning.</p>
-          </div>
-        ) : (
-          <div className="list">
-            {ideas.map((idea) => (
-              <article key={idea.id} className="item-card idea-card">
-                <div className="entry-header">
-                  <div>
-                    <h2>{idea.title}</h2>
-                    <p className="idea-language">Language: {idea.language}</p>
-                  </div>
-                  <div className="entry-actions">
-                    <button type="button" onClick={() => startEditing(idea)} disabled={isMutating} className="secondary-btn">
-                      Edit
-                    </button>
-                    <button type="button" onClick={() => removeIdea(idea.id)} disabled={isMutating} className="secondary-btn">
-                      Remove
-                    </button>
-                  </div>
-                </div>
-                <p className="idea-body">{idea.description}</p>
-              </article>
-            ))}
-          </div>
-        )}
       </div>
-    </section>
+
+      {/* Composer */}
+      <div className="notes-composer">
+        <label className="sr-only" htmlFor="idea-title">
+          Project idea title
+        </label>
+        <input
+          id="idea-title"
+          value={title}
+          maxLength={MAX_NOTE_TITLE_LENGTH}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="Project idea title"
+          className="workspace-input"
+        />
+
+        <label className="sr-only" htmlFor="idea-description">
+          Project description
+        </label>
+        <textarea
+          id="idea-description"
+          value={description}
+          maxLength={MAX_NOTE_DESCRIPTION_LENGTH}
+          onChange={(event) => setDescription(event.target.value)}
+          placeholder="Describe the project..."
+          className="workspace-input"
+          rows={4}
+        />
+
+        <label className="sr-only" htmlFor="idea-language">
+          Programming language
+        </label>
+        <select
+          id="idea-language"
+          value={language}
+          onChange={(event) => setLanguage(event.target.value)}
+          className="workspace-input"
+        >
+          <option value="">Select a language</option>
+          {LANGUAGE_OPTIONS.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+
+        <div className="workspace-actions">
+          <button
+            type="button"
+            onClick={saveIdea}
+            disabled={isMutating || !title.trim() || !description.trim() || !language}
+            className="primary-btn"
+          >
+            {isMutating ? "Saving…" : editingId ? "Save changes" : "Add idea"}
+          </button>
+          {isComposerOpen && (
+            <button
+              type="button"
+              onClick={resetForm}
+              disabled={isMutating}
+              className="ghost-btn"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Search bar */}
+      <div className="notes-search-bar">
+        <SearchField
+          id="notes-search"
+          label="Search project ideas"
+          value={query}
+          onChange={setQuery}
+          placeholder="Search ideas…"
+        />
+      </div>
+
+      {/* Content */}
+      {isLoading ? (
+        <LoadingState label="Loading notes…" />
+      ) : hasLoadError ? null : filteredIdeas.length === 0 ? (
+        <div className="empty-state">
+          {query
+            ? "No notes match your search."
+            : "No project ideas yet. Add one above to start planning."}
+        </div>
+      ) : (
+        <div className="notes-grid">
+          {filteredIdeas.map((idea) => (
+            <article key={idea.id} className="note-card">
+              <div className="note-card-header">
+                <h2>{idea.title}</h2>
+                <div className="note-card-actions">
+                  <button
+                    type="button"
+                    onClick={() => startEditing(idea)}
+                    disabled={isMutating}
+                    className="ghost-btn"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeIdea(idea)}
+                    disabled={isMutating}
+                    className="ghost-btn ghost-btn--danger"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+              <span className="note-card-tag">{idea.language}</span>
+              <p className="note-card-body">{idea.description}</p>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
