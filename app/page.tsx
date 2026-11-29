@@ -80,18 +80,13 @@ export default function HomePage() {
 
   return (
     <section className="dashboard">
-      <div className="hero-copy dashboard-reveal">
-        <p className="eyebrow">All your work in one place</p>
+      <header className="page-header dashboard-reveal">
+        <p className="eyebrow">Your workspace</p>
         <h1>Dashboard</h1>
         <p className="subtext">
           See your tasks, diary entries, and notes together so you can stay focused and reflect without switching pages.
         </p>
-        <div className="hero-actions">
-          <Link href="/tasks" className="primary-btn interactive-btn">Go to Tasks</Link>
-          <Link href="/diary" className="secondary-btn interactive-btn">Go to Diary</Link>
-          <Link href="/notes" className="secondary-btn interactive-btn">Go to Notes</Link>
-        </div>
-      </div>
+      </header>
 
       <div className="dashboard-overview">
         {overviewCards.map((card, index) => (

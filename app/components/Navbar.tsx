@@ -125,7 +125,7 @@ export default function Navbar() {
             <span className="brand-mark">MD</span>
             <span>
               <strong>MindDock</strong>
-              <small>Daily workspace</small>
+              <small>Personal workspace</small>
             </span>
           </Link>
           <button type="button" className="sidebar-close" onClick={() => setIsOpen(false)} aria-label="Close navigation">

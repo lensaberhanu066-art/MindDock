@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest, ProjectIdea, resourceRequest } from "../lib/api-client";
 import LoadingState from "../components/LoadingState";
 import SearchField from "../components/SearchField";
 import { useConfirm } from "../components/ConfirmProvider";
 import { useToast } from "../components/ToastProvider";
-import { MAX_NOTE_DESCRIPTION_LENGTH, MAX_NOTE_TITLE_LENGTH } from "../lib/input-limits";
+import {
+  MAX_NOTE_DESCRIPTION_LENGTH,
+  MAX_NOTE_TITLE_LENGTH,
+} from "../lib/input-limits";
 import { matchesQuery } from "../lib/search";
 
 const LANGUAGE_OPTIONS = [
@@ -25,18 +28,19 @@ const LANGUAGE_OPTIONS = [
 ];
 
 export default function NotesPage() {
+  const toast = useToast();
+  const { confirm } = useConfirm();
+  const composerRef = useRef<HTMLDivElement>(null);
+
   const [ideas, setIdeas] = useState<ProjectIdea[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [language, setLanguage] = useState("");
+  const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [hasLoadError, setHasLoadError] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
-  const [query, setQuery] = useState("");
-
-  const toast = useToast();
-  const { confirm } = useConfirm();
+  const [hasLoadError, setHasLoadError] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -47,18 +51,22 @@ export default function NotesPage() {
       .catch((error: unknown) => {
         if (active) {
           setHasLoadError(true);
-          toast.error(error instanceof Error ? error.message : "Unable to load notes.");
+          toast.error(
+            error instanceof Error ? error.message : "Unable to load notes.",
+          );
         }
       })
       .finally(() => {
         if (active) setIsLoading(false);
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [toast]);
 
-  const filteredIdeas = useMemo(
-    () => ideas.filter((idea) => matchesQuery(query, idea.title, idea.description, idea.language)),
-    [ideas, query]
+  const visibleIdeas = useMemo(
+    () => ideas.filter((idea) => matchesQuery(query, idea.title, idea.description)),
+    [query, ideas],
   );
 
   const resetForm = () => {
@@ -72,7 +80,6 @@ export default function NotesPage() {
     const trimmedTitle = title.trim();
     const trimmedDescription = description.trim();
     const trimmedLanguage = language.trim();
-
     if (!trimmedTitle || !trimmedDescription || !trimmedLanguage || isMutating) return;
 
     setIsMutating(true);
@@ -89,12 +96,14 @@ export default function NotesPage() {
       setIdeas((current) =>
         editingId
           ? current.map((idea) => (idea.id === editingId ? result.data : idea))
-          : [result.data, ...current]
+          : [result.data, ...current],
       );
       toast.success(editingId ? "Note updated." : "Note added.");
       resetForm();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to save this note.");
+      toast.error(
+        error instanceof Error ? error.message : "Unable to save this note.",
+      );
     } finally {
       setIsMutating(false);
     }
@@ -105,48 +114,57 @@ export default function NotesPage() {
     setTitle(idea.title);
     setDescription(idea.description);
     setLanguage(idea.language);
+    composerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const removeIdea = async (idea: ProjectIdea) => {
     if (isMutating) return;
     const confirmed = await confirm({
-      title: "Delete project idea?",
-      message: `“${idea.title}” will be permanently removed.`,
+      title: "Delete note?",
+      message: `"${idea.title}" will be permanently removed.`,
     });
     if (!confirmed) return;
 
     setIsMutating(true);
     try {
-      await apiRequest(`/api/notes?id=${encodeURIComponent(idea.id)}`, { method: "DELETE" });
-      setIdeas((current) => current.filter((item) => item.id !== idea.id));
+      await apiRequest(`/api/notes?id=${encodeURIComponent(idea.id)}`, {
+        method: "DELETE",
+      });
+      setIdeas((current) => current.filter((i) => i.id !== idea.id));
       if (editingId === idea.id) resetForm();
       toast.success("Note deleted.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to remove this note.");
+      toast.error(
+        error instanceof Error ? error.message : "Unable to remove this note.",
+      );
     } finally {
       setIsMutating(false);
     }
   };
 
-  const isComposerOpen = editingId !== null || title || description || language;
-
   return (
-    <div className="notes-page">
-      {/* Hero header */}
-      <div className="workspace-hero">
-        <div className="workspace-hero-row">
+    <section className="notes-page">
+      <header className="page-header">
+        <p className="eyebrow">Ideas</p>
+        <div className="page-header-row">
           <div>
-            <p className="eyebrow">Project Ideas</p>
             <h1>Notes</h1>
+            <p className="subtext">
+              Capture an idea, describe it clearly, and pick a language.
+            </p>
           </div>
-          <span className="workspace-stats">
-            {ideas.length} {ideas.length === 1 ? "idea" : "ideas"}
-          </span>
+          {!isLoading && !hasLoadError && (
+            <div className="workspace-stats">
+              <span>
+                <strong>{ideas.length}</strong>{" "}
+                {ideas.length === 1 ? "note" : "notes"}
+              </span>
+            </div>
+          )}
         </div>
-      </div>
+      </header>
 
-      {/* Composer */}
-      <div className="notes-composer">
+      <div ref={composerRef} className="composer-card notes-composer">
         <label className="sr-only" htmlFor="idea-title">
           Project idea title
         </label>
@@ -155,7 +173,7 @@ export default function NotesPage() {
           value={title}
           maxLength={MAX_NOTE_TITLE_LENGTH}
           onChange={(event) => setTitle(event.target.value)}
-          placeholder="Project idea title"
+          placeholder="Project idea"
           className="workspace-input"
         />
 
@@ -168,8 +186,8 @@ export default function NotesPage() {
           maxLength={MAX_NOTE_DESCRIPTION_LENGTH}
           onChange={(event) => setDescription(event.target.value)}
           placeholder="Describe the project..."
-          className="workspace-input"
-          rows={4}
+          className="workspace-input diary-textarea"
+          rows={5}
         />
 
         <label className="sr-only" htmlFor="idea-language">
@@ -179,7 +197,7 @@ export default function NotesPage() {
           id="idea-language"
           value={language}
           onChange={(event) => setLanguage(event.target.value)}
-          className="workspace-input"
+          className="workspace-input workspace-select"
         >
           <option value="">Select a language</option>
           {LANGUAGE_OPTIONS.map((option) => (
@@ -189,21 +207,21 @@ export default function NotesPage() {
           ))}
         </select>
 
-        <div className="workspace-actions">
+        <div className="composer-actions">
           <button
             type="button"
             onClick={saveIdea}
-            disabled={isMutating || !title.trim() || !description.trim() || !language}
+            disabled={isMutating}
             className="primary-btn"
           >
-            {isMutating ? "Saving…" : editingId ? "Save changes" : "Add idea"}
+            {isMutating ? "Saving..." : editingId ? "Save note" : "Add note"}
           </button>
-          {isComposerOpen && (
+          {editingId && (
             <button
               type="button"
               onClick={resetForm}
               disabled={isMutating}
-              className="ghost-btn"
+              className="secondary-btn"
             >
               Cancel
             </button>
@@ -211,29 +229,31 @@ export default function NotesPage() {
         </div>
       </div>
 
-      {/* Search bar */}
       <div className="notes-search-bar">
         <SearchField
           id="notes-search"
-          label="Search project ideas"
+          label="Search notes"
+          placeholder="Search notes..."
           value={query}
           onChange={setQuery}
-          placeholder="Search ideas…"
         />
       </div>
 
-      {/* Content */}
       {isLoading ? (
-        <LoadingState label="Loading notes…" />
-      ) : hasLoadError ? null : filteredIdeas.length === 0 ? (
+        <LoadingState label="Loading notes..." />
+      ) : hasLoadError ? null : ideas.length === 0 ? (
         <div className="empty-state">
-          {query
-            ? "No notes match your search."
-            : "No project ideas yet. Add one above to start planning."}
+          <h2>No notes yet</h2>
+          <p>Add your first project idea to start planning.</p>
+        </div>
+      ) : visibleIdeas.length === 0 ? (
+        <div className="empty-state">
+          <h2>No matching notes</h2>
+          <p>Try a different search term.</p>
         </div>
       ) : (
         <div className="notes-grid">
-          {filteredIdeas.map((idea) => (
+          {visibleIdeas.map((idea) => (
             <article key={idea.id} className="note-card">
               <div className="note-card-header">
                 <h2>{idea.title}</h2>
@@ -262,6 +282,6 @@ export default function NotesPage() {
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }
